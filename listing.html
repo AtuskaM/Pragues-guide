@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Listing - Prague Guide</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-gray-100 p-8 font-sans">
+    <div class="max-w-3xl mx-auto bg-white p-8 rounded-lg shadow-md">
+        <a href="index.html" class="text-blue-500 hover:underline mb-4 inline-block">&larr; Back to Home</a>
+        
+        <div id="content">
+            <h1 class="text-3xl font-bold mb-4">Loading...</h1>
+        </div>
+
+        <hr class="my-8">
+
+        <!-- Comments Section -->
+        <h2 class="text-xl font-semibold mb-4">Comments & Experiences</h2>
+        <div id="comments" class="space-y-4 mb-8"></div>
+
+        <!-- Add Comment Form -->
+        <div class="bg-gray-50 p-4 rounded-md border">
+            <h3 class="font-semibold mb-2">Share your experience</h3>
+            <p id="login-status" class="text-sm text-red-500 mb-2 hidden">Please log in to comment.</p>
+            <textarea id="comment-text" class="w-full p-2 border rounded mb-2" rows="3" placeholder="Write your experience here..."></textarea>
+            <button id="submit-comment" class="bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700">Submit</button>
+            <span id="msg" class="text-sm ml-2 text-green-600"></span>
+        </div>
+    </div>
+
+    <script>
+        const supabaseUrl = 'https://zcvmwpkrkrwjcyphpvkj.supabase.co';
+        const supabaseKey = 'sb_publishable_IxgbfDGLjSKe9qF-UYBiMw_GzYVzNpi';
+        const supabase = supabase.createClient(supabaseUrl, supabaseKey);
+
+        // Get the slug from the URL (e.g., listing.html?slug=taxi-guide-prague)
+        const urlParams = new URLSearchParams(window.location.search);
+        const slug = urlParams.get('slug');
+
+        async function loadListing() {
+            // 1. Get the listing details
+            const { data: listing, error } = await supabase
+                .from('listings')
+                .select('*')
+                .eq('slug', slug)
+                .single();
+
+            if (error) {
+                document.getElementById('content').innerHTML = '<h1 class="text-red-500">Listing not found.</h1>';
+                return;
+            }
+
+            document.getElementById('content').innerHTML = `
+                <h1 class="text-3xl font-bold mb-2">${listing.title_en}</h1>
+                <h2 class="text-xl text-gray-500 mb-6">${listing.title_cs}</h2>
+                <div class="prose max-w-none whitespace-pre-wrap">${listing.body_en}</div>
+            `;
+
+            loadComments(listing.id);
+        }
+
+        async function loadComments(listingId) {
+            const { data: comments } = await supabase
+                .from('comments')
+                .select('*, profiles(username)')
+                .eq('listing_id', listingId)
+                .eq('status', 'approved');
+
+            const container = document.getElementById('comments');
+            if (comments && comments.length > 0) {
+                container.innerHTML = comments.map(c => `
+                    <div class="bg-gray-100 p-4 rounded-md">
+                        <strong class="block text-sm text-gray-700 mb-1">${c.profiles?.username || 'User'}</strong>
+                        <p>${c.body}</p>
+                    </div>
+                `).join('');
+            } else {
+                container.innerHTML = '<p class="text-gray-500 italic">No comments yet. Be the first!</p>';
+            }
+        }
+
+        // Submit a comment
+        document.getElementById('submit-comment').onclick = async () => {
+            const text = document.getElementById('comment-text').value;
+            if (!text) return;
+
+            // For simplicity, this does an anonymous sign-in if you aren't logged in. 
+            // In a real app, you'd have a proper login screen.
+            const { data: { user } } = await supabase.auth.getUser();
+            if (!user) {
+                alert("To prevent spam, you need an account. (We will add a login screen in the next phase!)");
+                return;
+            }
+
+            // Get the listing ID first
+            const { data: listing } = await supabase.from('listings').select('id').eq('slug', slug).single();
+            
+            const { error } = await supabase.from('comments').insert({
+                listing_id: listing.id,
+                user_id: user.id,
+                body: text
+            });
+
+            if (error) {
+                document.getElementById('msg').innerHTML = `<span class="text-red-500">Error: ${error.message}</span>`;
+            } else {
+                document.getElementById('msg').innerText = 'Thanks! Your comment is pending moderation.';
+                document.getElementById('comment-text').value = '';
+            }
+        };
+
+        loadListing();
+    </script>
+</body>
+</html>
